@@ -1,0 +1,74 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  incident-engine:
+    build: ./services/incident-engine
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: "3001"
+      AWS_REGION: "${AWS_REGION:-ap-south-1}"
+      BEDROCK_ENABLED: "${BEDROCK_ENABLED:-false}"
+      BEDROCK_MODEL_ID: "${BEDROCK_MODEL_ID:-}"
+      RUNBOOKS_DIR: /app/runbooks
+    volumes:
+      - ./docs/runbooks:/app/runbooks:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3001/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  remediation-service:
+    build: ./services/remediation-service
+    ports:
+      - "3002:3002"
+    environment:
+      PORT: "3002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3002/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build: ./services/api
+    ports:
+      - "3000:3000"
+    environment:
+      DB_HOST: postgres
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB}
+      DB_USER: ${POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD}
+      PORT: "3000"
+      INCIDENT_ENGINE_URL: http://incident-engine:3001
+      REMEDIATION_SERVICE_URL: http://remediation-service:3002
+    depends_on:
+      postgres:
+        condition: service_healthy
+      incident-engine:
+        condition: service_healthy
+      remediation-service:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  postgres_data:
