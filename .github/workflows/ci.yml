@@ -34,58 +34,131 @@ jobs:
       DB_NAME: aegisaiops
       DB_USER: aegis_user
       DB_PASSWORD: test_password
-
-    defaults:
-      run:
-        working-directory: services/api
+      INCIDENT_ENGINE_URL: http://127.0.0.1:3001
+      BEDROCK_ENABLED: "false"
 
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: services/api/package-lock.json
 
-      - run: npm ci
-      - run: npm run build
-      - run: npm test
+      # Build Incident Engine
+      - name: Install Incident Engine dependencies
+        working-directory: services/incident-engine
+        run: npm install
+
+      - name: Build Incident Engine
+        working-directory: services/incident-engine
+        run: npm run build
+
+      # Start Incident Engine
+      - name: Start Incident Engine
+        working-directory: services/incident-engine
+        run: |
+          nohup npm start > incident-engine.log 2>&1 &
+          echo $! > incident-engine.pid
+
+      # Verify Incident Engine health
+      - name: Wait for Incident Engine
+        run: |
+          for i in {1..30}; do
+            if curl -fsS http://127.0.0.1:3001/health; then
+              echo "Incident Engine is healthy"
+              exit 0
+            fi
+            sleep 2
+          done
+
+          echo "Incident Engine failed to start"
+          cat services/incident-engine/incident-engine.log
+          exit 1
+
+      # Build and test API
+      - name: Install API dependencies
+        working-directory: services/api
+        run: npm ci
+
+      - name: Build API
+        working-directory: services/api
+        run: npm run build
+
+      - name: Run API tests
+        working-directory: services/api
+        run: npm test
+
+      - name: Show Incident Engine logs on failure
+        if: failure()
+        run: cat services/incident-engine/incident-engine.log
 
   incident-engine:
     runs-on: ubuntu-latest
+
     defaults:
       run:
         working-directory: services/incident-engine
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Incident Engine
+        run: npm run build
 
   remediation-service:
     runs-on: ubuntu-latest
+
     defaults:
       run:
         working-directory: services/remediation-service
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
-      - run: npm run build
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Build Remediation Service
+        run: npm run build
 
   terraform:
     runs-on: ubuntu-latest
+
     defaults:
       run:
         working-directory: terraform
+
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
-      - run: terraform fmt -check -recursive
-      - run: terraform init -backend=false
-      - run: terraform validate
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+
+      - name: Check Terraform formatting
+        run: terraform fmt -check -recursive
+
+      - name: Initialize Terraform
+        run: terraform init -backend=false
+
+      - name: Validate Terraform
+        run: terraform validate
