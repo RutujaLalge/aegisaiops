@@ -51,7 +51,7 @@ jobs:
       # Build Incident Engine
       - name: Install Incident Engine dependencies
         working-directory: services/incident-engine
-        run: npm install
+        run: npm ci
 
       - name: Build Incident Engine
         working-directory: services/incident-engine
@@ -135,7 +135,7 @@ jobs:
           node-version: 22
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Build Remediation Service
         run: npm run build
@@ -162,3 +162,20 @@ jobs:
 
       - name: Validate Terraform
         run: terraform validate
+
+  docker-build:
+    name: Build Docker Images
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build API image
+        run: docker build -t aegisaiops-api:ci ./services/api
+
+      - name: Build Incident Engine image
+        run: docker build -t aegisaiops-incident-engine:ci ./services/incident-engine
+
+      - name: Build Remediation Service image
+        run: docker build -t aegisaiops-remediation-service:ci ./services/remediation-service
